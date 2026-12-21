@@ -7,32 +7,79 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model HomeworkEntry {
-  id          String   @id @default(cuid())
-  year        Int
-  teachers    String?
-  weekLabel   String
-  subject     String
-  pageRange   String?
-  tasksJson   String
-  portalsJson String
-  rawHtml     String
-  rawText     String
-  contentHash String
-  sourceUrl   String
-  isCurrent   Boolean  @default(true)
-  scrapedAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+model School {
+  id                String          @id @default(cuid())
+  slug              String          @unique
+  name              String
+  town              String          @default("East Cheshire")
+  websiteUrl        String
+  publishDay        Int             @default(4) // 0=Sun..6=Sat (4=Thursday)
+  adapterType       String          @default("eschools-html")
+  adapterConfigJson String          @default("{}")
+  isActive          Boolean         @default(true)
+  classes           SchoolClass[]
+  entries           HomeworkEntry[]
+  scrapeLogs        ScrapeLog[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+}
 
-  @@unique([year, contentHash])
-  @@index([year, isCurrent])
+model SchoolClass {
+  id        String          @id @default(cuid())
+  schoolId  String
+  school    School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  slug      String
+  label     String
+  sortOrder Int             @default(0)
+  sourceUrl String
+  entries   HomeworkEntry[]
+
+  @@unique([schoolId, slug])
+  @@index([schoolId, sortOrder])
+}
+
+model HomeworkEntry {
+  id               String      @id @default(cuid())
+  schoolId         String
+  school           School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classId          String
+  schoolClass      SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teachers         String?
+  weekLabel        String
+  subject          String
+  pageRange        String?
+  tasksJson        String
+  portalsJson      String
+  rawHtml          String
+  rawText          String
+  extractionMethod String      @default("deterministic")
+  contentHash      String
+  sourceUrl        String
+  isCurrent        Boolean     @default(true)
+  scrapedAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@unique([classId, contentHash])
+  @@index([schoolId, classId, isCurrent])
 }
 
 model ScrapeLog {
-  id           String   @id @default(cuid())
-  status       String
-  trigger      String
-  yearsUpdated Int      @default(0)
-  message      String?
-  createdAt    DateTime @default(now())
+  id             String   @id @default(cuid())
+  schoolId       String?
+  school         School?  @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  status         String
+  trigger        String
+  classesUpdated Int      @default(0)
+  message        String?
+  createdAt      DateTime @default(now())
+}
+
+model SchoolRequest {
+  id         String   @id @default(cuid())
+  schoolName String
+  town       String?
+  websiteUrl String?
+  notes      String?
+  status     String   @default("pending")
+  createdAt  DateTime @default(now())
 }

@@ -1,35 +1,45 @@
 import cron from "node-cron";
-import { scrapeAllYears } from "./scraper";
+import { scrapeAllSchools } from "./scraper";
 
 const globalForCron = globalThis as unknown as {
-  bextonCronInitialized?: boolean;
+  homeworkCronInitialized?: boolean;
 };
 
 export function ensureCronStarted() {
-  if (globalForCron.bextonCronInitialized) return;
-  globalForCron.bextonCronInitialized = true;
+  if (globalForCron.homeworkCronInitialized) return;
+  globalForCron.homeworkCronInitialized = true;
 
-  // Thursdays at 15:30, 18:00, and 20:30 UK time (when Bexton publishes weekly homework)
-  cron.schedule(
-    "30 15,20 * * 4",
-    () => {
-      void scrapeAllYears("cron");
-    },
-    { timezone: "Europe/London" }
-  );
-  cron.schedule(
-    "0 18 * * 4",
-    () => {
-      void scrapeAllYears("cron");
-    },
-    { timezone: "Europe/London" }
-  );
+  // Afternoon & evening syncs (15:30, 18:00, 20:30 UK time) for schools whose publishDay matches today
+  const runForTodayPublishDay = () => {
+    const londonDayStr = new Intl.DateTimeFormat("en-GB", {
+      weekday: "short",
+      timeZone: "Europe/London",
+    }).format(new Date());
+    const map: Record<string, number> = {
+      Sun: 0,
+      Mon: 1,
+      Tue: 2,
+      Wed: 3,
+      Thu: 4,
+      Fri: 5,
+      Sat: 6,
+    };
+    const today = map[londonDayStr] ?? 4;
+    void scrapeAllSchools("cron", today);
+  };
 
-  // Daily morning fallback check at 07:30 UK time
+  cron.schedule("30 15,20 * * *", runForTodayPublishDay, {
+    timezone: "Europe/London",
+  });
+  cron.schedule("0 18 * * *", runForTodayPublishDay, {
+    timezone: "Europe/London",
+  });
+
+  // Daily morning fallback across all active schools at 07:30 UK time
   cron.schedule(
     "30 7 * * *",
     () => {
-      void scrapeAllYears("cron");
+      void scrapeAllSchools("cron");
     },
     { timezone: "Europe/London" }
   );

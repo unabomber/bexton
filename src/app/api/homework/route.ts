@@ -1,35 +1,70 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ensureCronStarted } from "@/lib/cron";
-import { scrapeAllYears } from "@/lib/scraper";
+import { ensureDefaultSchoolSeeded, scrapeAllSchools } from "@/lib/scraper";
 
 export async function GET(req: NextRequest) {
   ensureCronStarted();
+  await ensureDefaultSchoolSeeded();
 
   const { searchParams } = new URL(req.url);
-  const yearsParam = searchParams.get("years");
+  const schoolSlug = searchParams.get("school");
+  const classesParam = searchParams.get("classes");
+  const pinsParam = searchParams.get("pins"); // format: "bexton:year-1,egerton:year-5"
   const includeArchive = searchParams.get("includeArchive") === "true";
 
-  const count = await prisma.homeworkEntry.count();
-  if (count === 0) {
-    await scrapeAllYears("startup");
+  const entryCount = await prisma.homeworkEntry.count();
+  if (entryCount === 0) {
+    await scrapeAllSchools("startup");
   }
 
-  const requestedYears = yearsParam
-    ? yearsParam
-        .split(",")
-        .map((n) => Number.parseInt(n.trim(), 10))
-        .filter((n) => n >= 1 && n <= 6)
-    : [1, 2, 3, 4, 5, 6];
+  let whereClause: Record<string, unknown> = includeArchive ? {} : { isCurrent: true };
 
-  const whereClause = {
-    year: { in: requestedYears.length ? requestedYears : [1, 2, 3, 4, 5, 6] },
-    ...(includeArchive ? {} : { isCurrent: true }),
-  };
+  if (pinsParam) {
+    const pairs = pinsParam
+      .split(",")
+      .map((p) => p.trim().split(":"))
+      .filter(([s, c]) => s && c);
+
+    if (pairs.length > 0) {
+      whereClause = {
+        ...whereClause,
+        OR: pairs.map(([sSlug, cSlug]) => ({
+          school: { slug: sSlug },
+          schoolClass: { slug: cSlug },
+        })),
+      };
+    }
+  } else if (schoolSlug) {
+    const classSlugs = classesParam
+      ? classesParam.split(",").map((c) => c.trim()).filter(Boolean)
+      : [];
+
+    whereClause = {
+      ...whereClause,
+      school: { slug: schoolSlug },
+      ...(classSlugs.length > 0
+        ? { schoolClass: { slug: { in: classSlugs } } }
+        : {}),
+    };
+  }
 
   const entries = await prisma.homeworkEntry.findMany({
     where: whereClause,
-    orderBy: [{ year: "asc" }, { isCurrent: "desc" }, { scrapedAt: "desc" }],
+    include: {
+      school: {
+        select: { slug: true, name: true, town: true, publishDay: true },
+      },
+      schoolClass: {
+        select: { slug: true, label: true, sortOrder: true },
+      },
+    },
+    orderBy: [
+      { school: { name: "asc" } },
+      { schoolClass: { sortOrder: "asc" } },
+      { isCurrent: "desc" },
+      { scrapedAt: "desc" },
+    ],
   });
 
   const lastLog = await prisma.scrapeLog.findFirst({
@@ -38,7 +73,11 @@ export async function GET(req: NextRequest) {
 
   const formatted = entries.map((e) => ({
     id: e.id,
-    year: e.year,
+    schoolSlug: e.school.slug,
+    schoolName: e.school.name,
+    schoolTown: e.school.town,
+    classSlug: e.schoolClass.slug,
+    classLabel: e.schoolClass.label,
     teachers: e.teachers,
     weekLabel: e.weekLabel,
     subject: e.subject,
@@ -47,6 +86,7 @@ export async function GET(req: NextRequest) {
     portals: JSON.parse(e.portalsJson),
     rawHtml: e.rawHtml,
     rawText: e.rawText,
+    extractionMethod: e.extractionMethod,
     sourceUrl: e.sourceUrl,
     isCurrent: e.isCurrent,
     scrapedAt: e.scrapedAt,

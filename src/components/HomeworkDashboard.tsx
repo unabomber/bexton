@@ -84,6 +84,22 @@ interface PinnedChild {
   classSlug: string;
 }
 
+interface TermPeriod {
+  term: string;
+  reopens: string;
+  closes: string;
+}
+
+interface TermDatesData {
+  id: string;
+  academicYear: string;
+  periods: TermPeriod[];
+  insetDays: string[];
+  bankHolidays: string[];
+  pdfUrl: string;
+  scrapedAt: string;
+}
+
 const STORAGE_PINS_KEY = "ec_homework_pins_v1";
 const STORAGE_CHECKS_KEY = "ec_homework_checks_v1";
 
@@ -113,6 +129,9 @@ export default function HomeworkDashboard({
   const [selectedClassSlugs, setSelectedClassSlugs] = useState<string[]>(["year-1"]);
   const [pins, setPins] = useState<PinnedChild[]>([]);
   const [viewMode, setViewMode] = useState<"school" | "pinned">("school");
+  const [activeTab, setActiveTab] = useState<"homework" | "dates">("homework");
+  const [termDates, setTermDates] = useState<TermDatesData | null>(null);
+  const [datesLoading, setDatesLoading] = useState(false);
 
   const [hydrated, setHydrated] = useState(false);
   const [completedTasks, setCompletedTasks] = useState<Record<string, boolean>>({});
@@ -241,6 +260,18 @@ export default function HomeworkDashboard({
     if (!hydrated) return;
     void fetchHomework();
   }, [hydrated, fetchHomework]);
+
+  useEffect(() => {
+    if (!hydrated || viewMode !== "school" || activeTab !== "dates") return;
+    setDatesLoading(true);
+    fetch(`/api/term-dates?school=${encodeURIComponent(activeSchoolSlug)}`, {
+      cache: "no-store",
+    })
+      .then((r) => r.json())
+      .then((data) => setTermDates(data.termDates ?? null))
+      .catch(() => setTermDates(null))
+      .finally(() => setDatesLoading(false));
+  }, [hydrated, viewMode, activeTab, activeSchoolSlug]);
 
   const handleSelectSchool = (school: SchoolInfo) => {
     setViewMode("school");
@@ -496,8 +527,36 @@ export default function HomeworkDashboard({
               })}
             </div>
 
+            {/* Tab Switcher: Homework vs Term & Holiday Dates */}
+            <div className="flex items-center gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setActiveTab("homework")}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  activeTab === "homework"
+                    ? "bg-[#1e3a5f] text-white border-[#1e3a5f]"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                This Week&apos;s Homework
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("dates")}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  activeTab === "dates"
+                    ? "bg-[#1e3a5f] text-white border-[#1e3a5f]"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                Term &amp; Holiday Dates
+              </button>
+            </div>
+
             {/* Class / Year Group Selector */}
-            {activeSchool && activeSchool.classes.length > 0 && (
+            {activeTab === "homework" && activeSchool && activeSchool.classes.length > 0 && (
               <div className="pt-3 border-t border-slate-100">
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -537,8 +596,103 @@ export default function HomeworkDashboard({
           </div>
         )}
 
-        {/* Loading State */}
-        {loading ? (
+        {viewMode === "school" && activeTab === "dates" ? (
+          datesLoading ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 animate-pulse space-y-3">
+              <div className="h-5 w-48 bg-slate-200 rounded" />
+              <div className="h-4 w-full bg-slate-100 rounded" />
+              <div className="h-4 w-3/4 bg-slate-100 rounded" />
+            </div>
+          ) : !termDates ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-600">
+              <p className="font-medium">No term dates available for this school yet.</p>
+            </div>
+          ) : (
+            <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-[#1e3a5f]">
+                      Term &amp; Holiday Dates
+                    </h2>
+                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                      {termDates.academicYear}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Scraped automatically from {activeSchool?.name ?? "school"}&apos;s official PDF
+                  </p>
+                </div>
+                <a
+                  href={termDates.pdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#1e3a5f] hover:underline"
+                >
+                  Official PDF
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+
+              <div className="p-5 space-y-5">
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {termDates.periods.map((p) => (
+                    <div
+                      key={p.term}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-1.5"
+                    >
+                      <h3 className="text-sm font-bold text-[#1e3a5f]">{p.term}</h3>
+                      <p className="text-xs text-slate-600">
+                        <span className="font-semibold text-emerald-700">Re-opens:</span>{" "}
+                        {p.reopens}
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        <span className="font-semibold text-amber-700">Closes:</span>{" "}
+                        {p.closes}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {termDates.insetDays.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                      INSET Days (School Closed)
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {termDates.insetDays.map((day) => (
+                        <span
+                          key={day}
+                          className="text-xs font-medium px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-200"
+                        >
+                          {day}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {termDates.bankHolidays.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                      Bank Holidays
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {termDates.bankHolidays.map((day) => (
+                        <span
+                          key={day}
+                          className="text-xs font-medium px-3 py-1.5 rounded-xl bg-sky-50 text-sky-900 border border-sky-200"
+                        >
+                          {day}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )
+        ) : loading ? (
           <div className="space-y-4">
             {[1, 2].map((n) => (
               <div

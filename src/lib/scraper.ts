@@ -2,12 +2,21 @@ import crypto from "node:crypto";
 import { prisma } from "./prisma";
 import { runSchoolAdapter } from "./adapters";
 import { getCurrentHomeworkWeekLabel } from "./homework-parser";
+import { scrapeSchoolTermDates } from "./term-dates";
 
 export async function ensureDefaultSchoolSeeded() {
   const existing = await prisma.school.findUnique({
     where: { slug: "bexton" },
   });
-  if (existing) return existing;
+  if (existing) {
+    if (!existing.termDatesUrl) {
+      return prisma.school.update({
+        where: { id: existing.id },
+        data: { termDatesUrl: "https://www.bexton.cheshire.sch.uk/page/term-dates/17132" },
+      });
+    }
+    return existing;
+  }
 
   return prisma.school.create({
     data: {
@@ -15,6 +24,7 @@ export async function ensureDefaultSchoolSeeded() {
       name: "Bexton Primary School",
       town: "Knutsford, East Cheshire",
       websiteUrl: "https://www.bexton.cheshire.sch.uk",
+      termDatesUrl: "https://www.bexton.cheshire.sch.uk/page/term-dates/17132",
       publishDay: 4,
       adapterType: "eschools-html",
       adapterConfigJson: JSON.stringify({
@@ -136,6 +146,14 @@ export async function scrapeSchool(
         ok: false,
         error: err instanceof Error ? err.message : String(err),
       });
+    }
+  }
+
+  if (school.termDatesUrl) {
+    try {
+      await scrapeSchoolTermDates(school.id);
+    } catch {
+      // Term dates PDF sync is best-effort alongside homework
     }
   }
 

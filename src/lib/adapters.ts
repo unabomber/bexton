@@ -225,12 +225,15 @@ async function runPdfNewsletterAdapter(
   }
 
   const buffer = Buffer.from(await pdfRes.arrayBuffer());
-  // Dynamic import so pdf-parse works cleanly in Next.js server runtime
-  const pdfParseMod = await import("pdf-parse");
-  const pdfParse = (pdfParseMod as unknown as { default: (b: Buffer) => Promise<{ text: string }> }).default ?? (pdfParseMod as unknown as (b: Buffer) => Promise<{ text: string }>);
-  const parsed = await pdfParse(buffer);
-
-  const rawText = parsed.text.replace(/\n{3,}/g, "\n\n").trim();
+  const { PDFParse } = await import("pdf-parse");
+  const parser = new PDFParse({ data: buffer });
+  let rawText = "";
+  try {
+    const parsed = await parser.getText();
+    rawText = parsed.text.replace(/\n{3,}/g, "\n\n").trim();
+  } finally {
+    await parser.destroy();
+  }
   if (!rawText) throw new Error(`PDF had no extractable text: ${absolutePdfUrl}`);
 
   const escaped = rawText

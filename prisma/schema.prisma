@@ -1,0 +1,38 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model HomeworkEntry {
+  id          String   @id @default(cuid())
+  year        Int
+  teachers    String?
+  weekLabel   String
+  subject     String
+  pageRange   String?
+  tasksJson   String
+  portalsJson String
+  rawHtml     String
+  rawText     String
+  contentHash String
+  sourceUrl   String
+  isCurrent   Boolean  @default(true)
+  scrapedAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([year, contentHash])
+  @@index([year, isCurrent])
+}
+
+model ScrapeLog {
+  id           String   @id @default(cuid())
+  status       String
+  trigger      String
+  yearsUpdated Int      @default(0)
+  message      String?
+  createdAt    DateTime @default(now())
+}
